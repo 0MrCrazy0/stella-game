@@ -7,11 +7,11 @@
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-title" content="Stella Sound">
 <meta name="application-name" content="Stella Sound">
-<meta name="description" content="Stella Sound: create music with touch pads and produce songs from loops. Works offline.">
+<meta name="description" content="Stella Sound: create your own sounds, produce songs and play music with DJ Pads. Works offline.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Stella Sound</title>
+<title>Stella Sound — Create · Produce · DJ Pads</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -56,10 +56,11 @@
 </svg>
 
 <header class="top">
-  <div class="brand"><svg class="logo"><use href="#i-star"/></svg><span>Stella Sound</span><small id="appVer" class="ver">v1.0.0</small></div>
+  <div class="brand"><svg class="logo"><use href="#i-star"/></svg><span>Stella Sound</span><small id="appVer" class="ver">v1.2.0</small></div>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="create" class="on" aria-selected="true">Create</button>
     <button role="tab" data-tab="produce" aria-selected="false">Produce</button>
+    <button role="tab" data-tab="dj" aria-selected="false"><svg class="tab-icon"><use href="#i-pads"/></svg> DJ Pads</button>
   </nav>
   <div class="top-right"><button id="helpBtn" class="icon-btn ghost" aria-label="Quick help" title="Quick help">?</button></div>
 </header>
@@ -127,7 +128,6 @@
         <span class="spacer"></span>
         <button id="pUndo" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
         <button id="songMenu" class="chip" title="Song: new, open, save, export"><svg><use href="#i-folder"/></svg><span class="lbl">Song</span></button>
-        <button id="djBtn" class="chip accent" title="DJ Pads (full screen)"><svg><use href="#i-pads"/></svg><span class="lbl">DJ Pads</span></button>
       </div>
       <div id="produceHint" class="hint" hidden>Drag loops from the library onto a track, then press <b>Play</b>. Tap a clip to select it; drag to move, drag its edge to resize.<button class="hint-x" aria-label="Dismiss">✕</button></div>
       <div class="arr-body">
@@ -152,12 +152,10 @@
       </div>
     </div>
   </section>
-</main>
-
-<!-- ================= DJ PADS (full screen) ================= -->
+<!-- ================= AREA 3 · DJ PADS ================= -->
 <section id="djView" class="dj" hidden aria-label="DJ Pads">
   <div class="bar dj-top">
-    <button id="djClose" class="icon-btn" title="Back to arranger" aria-label="Close DJ Pads"><svg><use href="#i-close"/></svg></button>
+    <button id="djClose" class="icon-btn" title="Back to Produce" aria-label="Back to Produce"><svg><use href="#i-close"/></svg></button>
     <div class="dj-title">DJ Pads</div>
     <label class="field"><span>Bank</span><select id="bankSel" aria-label="Pad bank"></select></label>
     <div class="stepper"><button id="djBpmDn" class="icon-btn sm" aria-label="Slower"><svg><use href="#i-minus"/></svg></button><span class="stepper-val"><b id="djBpm">90</b><small>BPM</small></span><button id="djBpmUp" class="icon-btn sm" aria-label="Faster"><svg><use href="#i-plus"/></svg></button></div>
@@ -178,6 +176,7 @@
     </aside>
   </div>
 </section>
+</main>
 
 <div id="modal" class="modal" hidden><div class="sheet" role="dialog" aria-modal="true"><h2 id="mTitle"></h2><div id="mBody" class="m-body"></div><div id="mActions" class="m-actions"></div></div></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>

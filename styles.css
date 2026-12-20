@@ -1,4 +1,4 @@
-/* Stella Sound v1.0.0 · clean pro dark theme. No external fonts or frameworks. */
+/* Stella Sound v1.2.0 · polished three-studio dark theme. No external fonts or frameworks. */
 :root {
   --bg: #0a0c11; --panel: #11141b; --panel2: #171b24; --panel3: #1e2330; --line: #252b38; --line2: #313847;
   --text: #e9ecf3; --muted: #8b93a7; --dim: #868ea2;
@@ -173,7 +173,7 @@ main { flex: 1; min-height: 0; position: relative; }
 .clipbar.empty .clip-info { color: var(--muted); font-weight: 500; }
 
 /* ---------- DJ PADS ---------- */
-.dj { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+.dj { position: absolute; inset: 0; z-index: 5; background: radial-gradient(ellipse at 50% 0%, #1b1b35 0%, var(--bg) 58%); display: flex; flex-direction: column; min-height: 0; }
 .dj-top { flex-wrap: nowrap; overflow-x: auto; }
 .dj-title { font-weight: 800; font-size: 16px; letter-spacing: .3px; white-space: nowrap; }
 .beat-dots { display: flex; gap: 6px; padding: 0 6px; }
@@ -360,3 +360,20 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 @media (max-width: 760px) { .ver { display: none; } }
 .arr-body .lane, .arr-body .lane-head { height: var(--laneh-fit, var(--laneh)); }
 @media (min-width: 900px) { .arr-top { flex-wrap: nowrap; } .arr-top .song-name { flex: 0 1 auto; min-width: 40px; } }
+
+/* v1.1 · three equally visible destinations and a dedicated DJ performance area */
+.tabs { gap: 5px; padding: 5px; }
+.tabs button { min-width: 112px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.tabs button[data-tab="dj"] { background: #22d3ee12; border: 1px solid #22d3ee30; }
+.tabs button[data-tab="dj"].on { background: linear-gradient(135deg, #0ea5b7, #2563eb); border-color: transparent; color: #fff; box-shadow: 0 2px 16px #22d3ee35; }
+.tab-icon { width: 16px; height: 16px; }
+#djView .dj-top { background: #111827; }
+#djView .dj-main { background: radial-gradient(ellipse at 50% 0%, #17243a 0%, transparent 70%); }
+#djView .djpad { min-height: 74px; border-radius: 16px; box-shadow: inset 0 1px 0 #ffffff0c, 0 8px 22px #0003; transition: transform .12s ease, filter .12s ease, box-shadow .12s ease; }
+#djView .djpad:not(.empty) { background: linear-gradient(145deg, color-mix(in srgb, var(--cc) 26%, #202638), #151b29 78%); border-color: color-mix(in srgb, var(--cc) 44%, #ffffff12); }
+#djView .djpad:not(.empty):hover { filter: brightness(1.18); }
+#djView .djpad.playing { background: linear-gradient(145deg, var(--cc), color-mix(in srgb, var(--cc) 72%, #fff)); color: #10131b; box-shadow: 0 0 30px color-mix(in srgb, var(--cc) 48%, transparent), inset 0 0 0 2px #ffffff66; }
+#djView .djpad.empty { background: #141a27; }
+#djView .dj-col { background: #141b29; }
+@media (max-width: 760px) { .tabs { gap: 2px; } .tabs button { padding: 0 11px; font-size: 12px; } .tab-icon { width: 14px; height: 14px; } }
+@media (max-width: 390px) { .tabs button { padding: 0 8px; font-size: 11px; } .brand { min-width: 28px; } }

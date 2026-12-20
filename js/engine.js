@@ -1,5 +1,5 @@
 /* =====================================================================
- * Stella Sound v4 · engine.js
+ * Stella Sound v5.1 · engine.js
  * Audio engine built to stay stable on phones for hours:
  *  - ONE AudioContext, ONE shared reverb (convolver) and ONE master chain.
  *  - Every sound is a pre-rendered AudioBuffer played by a single
@@ -14,6 +14,8 @@
 const INSTRUMENTS = [
   { id: 'piano', name: 'Grand Piano', fam: 'Keys', oct: 4, rel: 0.35, send: 0.2 },
   { id: 'epiano', name: 'Electric Piano', fam: 'Keys', oct: 4, rel: 0.35, send: 0.22 },
+  { id: 'organ', name: 'Soul Organ', fam: 'Keys', oct: 4, rel: 0.2, send: 0.24 },
+  { id: 'clav', name: 'Clavinet', fam: 'Keys', oct: 4, rel: 0.12, send: 0.12 },
   { id: 'guitar', name: 'Acoustic Guitar', fam: 'Strings', oct: 3, rel: 0.3, send: 0.2 },
   { id: 'strings', name: 'String Ensemble', fam: 'Strings', oct: 4, rel: 0.55, send: 0.35 },
   { id: 'ebass', name: 'Electric Bass', fam: 'Bass', oct: 2, rel: 0.12, send: 0.05 },
@@ -22,14 +24,19 @@ const INSTRUMENTS = [
   { id: 'brass', name: 'Brass Section', fam: 'Winds', oct: 4, rel: 0.18, send: 0.25 },
   { id: 'flute', name: 'Flute', fam: 'Winds', oct: 5, rel: 0.15, send: 0.3 },
   { id: 'sax', name: 'Saxophone', fam: 'Winds', oct: 4, rel: 0.15, send: 0.25 },
+  { id: 'choir', name: 'Dream Choir', fam: 'Voices', oct: 4, rel: 0.65, send: 0.42 },
   { id: 'lead', name: 'Synth Lead', fam: 'Synths', oct: 4, rel: 0.2, send: 0.28 },
   { id: 'pad', name: 'Synth Pad', fam: 'Synths', oct: 4, rel: 1.0, send: 0.45 },
+  { id: 'synthpluck', name: 'Synth Pluck', fam: 'Synths', oct: 4, rel: 0.12, send: 0.2 },
   { id: 'marimba', name: 'Marimba', fam: 'Mallets', oct: 4, rel: 0.3, send: 0.22 },
   { id: 'bells', name: 'Bells', fam: 'Mallets', oct: 5, rel: 1.2, send: 0.35 },
-];
+  { id: 'kalimba', name: 'Kalimba', fam: 'Mallets', oct: 5, rel: 0.55, send: 0.28 },
+  { id: 'handpan', name: 'Handpan', fam: 'Mallets', oct: 4, rel: 0.7, send: 0.32 },
+]
 const KIT_LIST = [
   { id: 'acoustic', name: 'Acoustic Kit' }, { id: 'boombap', name: 'Boom-Bap Kit' },
   { id: 'trap', name: 'Trap 808 Kit' }, { id: 'house', name: 'House Kit' },
+  { id: 'electronic', name: 'Electronic Kit' }, { id: 'world', name: 'World Percussion Kit' },
 ];
 const INST_BY_ID = Object.fromEntries(INSTRUMENTS.map((i) => [i.id, i]));
 
@@ -69,6 +76,8 @@ const Engine = (() => {
   const pending = new Map();         // in-flight loop renders (dedupe)
   const SENDS = { Drums: 0.07, Bass: 0.02, Chords: 0.28, Melody: 0.25, FX: 0.3, create: 0.2, click: 0 };
   const TARGET = { Drums: 0.17, Bass: 0.15, Chords: 0.11, Melody: 0.1, FX: 0.08 };
+  // Gentle per-stem cleanup prevents the five DJ columns fighting for the same spectrum.
+  const BUS_EQ = { Drums: [28, 17500], Bass: [28, 620], Chords: [105, 11000], Melody: [145, 13500], FX: [170, 14500] };
 
   /** Master chain used by both the live context and the WAV export context. */
   function buildChain(c) {
@@ -83,7 +92,15 @@ const Engine = (() => {
     input.connect(comp); conv.connect(wet); wet.connect(comp); comp.connect(lim); lim.connect(out); out.connect(c.destination);
     const buses = {};
     for (const [name, amt] of Object.entries(SENDS)) {
-      const g = c.createGain(), s = c.createGain(); s.gain.value = amt; g.connect(input); g.connect(s); s.connect(conv); g.send = s; buses[name] = g;
+      const g = c.createGain(), s = c.createGain();
+      const band = BUS_EQ[name];
+      if (band) {
+        const hp = c.createBiquadFilter(), lp = c.createBiquadFilter();
+        hp.type = 'highpass'; hp.frequency.value = band[0]; hp.Q.value = 0.55;
+        lp.type = 'lowpass'; lp.frequency.value = band[1]; lp.Q.value = 0.55;
+        g.connect(hp); hp.connect(lp); lp.connect(input); lp.connect(s);
+      } else { g.connect(input); g.connect(s); }
+      s.gain.value = amt; s.connect(conv); g.send = s; g.eq = band ? true : false; buses[name] = g;
     }
     buses.create.gain.value = 0.55; buses.click.gain.value = 0.7;
     return { input, out, buses, comp, lim };

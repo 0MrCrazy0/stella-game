@@ -1,17 +1,18 @@
 /* =====================================================================
- * Stella Sound v4 · app.js
- * Two areas only:
- *   CREATE  – pick an instrument, play big pads in key, record loops.
- *   PRODUCE – loop library, 6-track song arranger, full-screen DJ Pads.
+ * Stella Sound v5.1 · app.js
+ * Three destinations:
+ *   CREATE – design and record sounds.
+ *   PRODUCE – arrange loops into complete songs.
+ *   DJ PADS – perform and layer loops without production knowledge.
  * ===================================================================== */
 'use strict';
 const $ = (id) => document.getElementById(id);
 const clamp = DSP.clamp;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CAT_COLOR = { Drums: '#ff5d73', Bass: '#ffb020', Chords: '#8b5cf6', Melody: '#22d3ee', FX: '#3ddc97' };
-const FAM_COLOR = { Keys: '#a78bfa', Strings: '#fbbf24', Bass: '#fb923c', Winds: '#34d399', Synths: '#22d3ee', Mallets: '#f472b6', Drums: '#ff5d73' };
+const FAM_COLOR = { Keys: '#a78bfa', Strings: '#fbbf24', Bass: '#fb923c', Winds: '#34d399', Synths: '#22d3ee', Mallets: '#f472b6', Voices: '#f9a8d4', Drums: '#ff5d73' };
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} } };
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { storageError(e); return false; } } };
 
 /* ---------------------------- UI helpers ---------------------------- */
 function toast(msg, ms = 1900) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
@@ -46,7 +47,7 @@ async function promptBox(title, value, { label = 'Name', extra = '', ok = 'Save'
 
 /* ---------------------------- Storage (IndexedDB) ---------------------------- */
 const DB = (() => {
-  let dbp = null; const mem = { loops: new Map(), songs: new Map() };
+  let dbp = null, memoryWarningShown = false; const mem = { loops: new Map(), songs: new Map() };
   function open() {
     if (dbp) return dbp;
     dbp = new Promise((res) => {
@@ -60,7 +61,7 @@ const DB = (() => {
   }
   async function run(storeName, mode, fn) {
     const d = await open();
-    if (!d) { const m = mem[storeName]; return fn({ getAll: () => [...m.values()], put: (o) => m.set(o.id, o), delete: (id) => m.delete(id) }, true); }
+    if (!d) { if (!memoryWarningShown) { memoryWarningShown = true; toast('Device database is unavailable – saved songs and loops may be lost when this page closes. Back up your work.', 6500); } const m = mem[storeName]; return fn({ getAll: () => [...m.values()], put: (o) => m.set(o.id, o), delete: (id) => m.delete(id) }, true); }
     return new Promise((res, rej) => { const tx = d.transaction(storeName, mode), s = tx.objectStore(storeName), r = fn(s);
       tx.oncomplete = () => res(r && typeof r === 'object' && 'result' in r ? r.result : r); tx.onerror = () => rej(tx.error); });
   }
@@ -270,7 +271,7 @@ function setupCreate() {
   buildInstList();
   MUSIC.NOTE_NAMES.forEach((n, i) => $('keySel').add(new Option(n, i)));
   Object.keys(MUSIC.SCALES).forEach((s) => $('scaleSel').add(new Option(s, s)));
-  if (!MUSIC.SCALES[C.scale]) C.scale = 'Major';
+  if (!Object.prototype.hasOwnProperty.call(MUSIC.SCALES, C.scale)) C.scale = 'Major';
   $('keySel').value = C.key; $('scaleSel').value = C.scale;
   $('keySel').onchange = (e) => { C.key = +e.target.value; layoutPads(true); saveCreate(); };
   $('scaleSel').onchange = (e) => { C.scale = e.target.value; layoutPads(true); saveCreate(); };
@@ -290,7 +291,7 @@ function setupCreate() {
   $('instNow').onclick = pickInstrumentSheet;
   setupPadInput();
   new ResizeObserver(() => requestAnimationFrame(() => layoutPads(false))).observe($('padGrid'));
-  const s = C.sel, ok = s && (s.type === 'kit' ? DSP.KITS[s.id] : INST_BY_ID[s.id]);
+  const s = C.sel, ok = s && (s.type === 'kit' ? Object.prototype.hasOwnProperty.call(DSP.KITS, s.id) : Object.prototype.hasOwnProperty.call(INST_BY_ID, s.id));
   selectInstrument(ok ? s.type : 'inst', ok ? s.id : 'piano', false);
   updateCreateUI();
 }
@@ -331,6 +332,8 @@ const barAt = (t) => { let s = seg0(); for (let i = 1; i < P.seg.length; i++) if
 const LANES = 6;
 function blankSong() { return { id: null, name: 'Untitled Song', bpm: 90, lanes: Array.from({ length: LANES }, (_, i) => ({ name: 'Track ' + (i + 1), vol: 0.8, mute: false })), clips: [] }; }
 let song = store.get('stella4-song', null); if (!song || !Array.isArray(song.clips) || !Array.isArray(song.lanes) || song.lanes.length !== LANES) song = blankSong();
+const initialLoopIds = new Set([...PRESETS.byId.keys(), ...(Array.isArray(song.clips) ? song.clips.map((c) => c && c.loop) : [])]);
+song = sanitizeBackupSong(song, initialLoopIds) || blankSong();
 P.bpm = clamp(song.bpm || 90, 60, 190);
 const songEnd = () => song.clips.reduce((m, c) => Math.max(m, c.start + c.len), 0);
 let clipSeq = Date.now() % 100000;
@@ -707,7 +710,8 @@ async function saveSongDb(asCopy) {
   updateProduceUI(); saveSong();
 }
 async function openSongDialog() {
-  const songs = (await DB.all('songs').catch(() => [])).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const validLoopIds = new Set([...PRESETS.byId.keys(), ...userLoops.keys()]);
+  const songs = (await DB.all('songs').catch(() => [])).map((s) => sanitizeBackupSong(s, validLoopIds)).filter((s) => s && s.id).sort((a, b) => (b.updated || 0) - (a.updated || 0));
   const wrap = document.createElement('div'); wrap.className = 'm-list';
   if (!songs.length) wrap.innerHTML = '<p>No saved songs yet. Use <b>Song → Save</b> to keep one.</p>';
   songs.forEach((s) => { const row = document.createElement('div'); row.className = 'm-item';
@@ -719,8 +723,9 @@ async function openSongDialog() {
   if (r && r.open) loadSong(r.open);
 }
 function loadSong(s) {
-  stopAll(); pushUndo(); const ns = JSON.parse(JSON.stringify(s)); if (!Array.isArray(ns.lanes) || ns.lanes.length !== LANES) ns.lanes = blankSong().lanes;
-  song = ns; const bpm = song.bpm || 90; song.bpm = P.bpm; setProduceBpm(bpm); Arr.sel = null; P.cursor = 0; renderArranger(); updateProduceUI(); saveSong(); toast(`Opened “${song.name}”`);
+  const validLoopIds = new Set([...PRESETS.byId.keys(), ...userLoops.keys()]);
+  const ns = sanitizeBackupSong(s, validLoopIds); if (!ns) return toast('That saved song could not be opened');
+  stopAll(); pushUndo(); song = ns; const bpm = song.bpm || 90; song.bpm = P.bpm; setProduceBpm(bpm); Arr.sel = null; P.cursor = 0; renderArranger(); updateProduceUI(); saveSong(); toast(`Opened “${song.name}”`);
 }
 async function templatePicker() {
   const wrap = document.createElement('div'); wrap.className = 'm-menu';
@@ -750,7 +755,7 @@ async function exportWav() {
 }
 
 /* =====================================================================
- * DJ PADS – full-screen clip launcher, 5 columns × 4 rows per bank.
+ * DJ PADS – dedicated performance area, 5 columns × 4 rows per bank.
  * Pads start on the next bar, tap again to stop at the next bar.
  * One loop per column, like a real clip launcher.
  * ===================================================================== */
@@ -758,7 +763,27 @@ const PADKEYS = ['12345', 'qwert', 'asdfg', 'zxcvb']; // top → bottom rows
 const DJ = {
   open: false, bank: store.get('stella4-bank', 'house'), custom: store.get('stella4-pads', {}), assign: false, selPad: null, lastState: {}, padEls: null,
   defaultLoop(bank, idx) { const col = idx % 5, row = Math.floor(idx / 5); return `${bank}-${PRESETS.CATS[col].toLowerCase()}-${row + 1}`; },
-  loopAt(idx) { const o = (this.custom[this.bank] || {})[idx]; return getLoop(o !== undefined ? o : this.defaultLoop(this.bank, idx)); },
+  loopAt(idx) {
+    const o = (this.custom[this.bank] || {})[idx], def = getLoop(o !== undefined ? o : this.defaultLoop(this.bank, idx));
+    if (!def) return null;
+    const key = PRESETS.GENRES[this.bank] && PRESETS.GENRES[this.bank].key;
+    if (!key || (!def.user && def.genre === this.bank)) return def;
+    const pcs = MUSIC.SCALES[key.scale], allowed = new Set(pcs.map(x => (key.root + x) % 12));
+    let changed = false;
+    const events = def.events.map(e => {
+      if (!e.i || !Number.isInteger(e.n)) return e;
+      let best = e.n, distance = 99;
+      for (let delta = -6; delta <= 6; delta++) {
+        const candidate = e.n + delta;
+        if (candidate < 0 || candidate > 127 || !allowed.has(((candidate % 12) + 12) % 12)) continue;
+        if (Math.abs(delta) < distance || (Math.abs(delta) === distance && candidate < best)) { best = candidate; distance = Math.abs(delta); }
+      }
+      if (best !== e.n) changed = true;
+      return best === e.n ? e : { ...e, n: best };
+    });
+    if (!changed) return def;
+    return { ...def, id: `${def.id}~dj-${this.bank}`, rev: (def.rev || 0) + 1, events, djKeyMatched: true };
+  },
   render() {
     $('djCols').innerHTML = PRESETS.CATS.map((c, i) => `<button class="dj-col" data-col="${i}" style="--cc:${CAT_COLOR[c]}" title="Stop all ${c}"><i></i>${c}<small>■</small></button>`).join('');
     let h = '';
@@ -819,7 +844,7 @@ const DJ = {
     const def = getLoop(id); if (!def) return;
     (this.custom[this.bank] = this.custom[this.bank] || {})[idx] = id; store.set('stella4-pads', this.custom);
     if (P.pads.has(idx)) { P.pads.delete(idx); Engine.stopTag((r) => r.tag && r.tag.pad === idx, Engine.now()); }
-    stopPreview(); Engine.renderLoop(def, P.bpm); this.render(); toast(`${def.name} → pad ${idx + 1}`);
+    stopPreview(); Engine.renderLoop(this.loopAt(idx), P.bpm); this.render(); toast(`${def.name} → pad ${idx + 1}${this.loopAt(idx)?.djKeyMatched ? ' · key matched' : ''}`);
   },
   clearPad() { if (this.selPad == null) return toast('Select a pad first'); (this.custom[this.bank] = this.custom[this.bank] || {})[this.selPad] = null; store.set('stella4-pads', this.custom); P.pads.delete(this.selPad); this.render(); },
   setBank(b) {
@@ -831,16 +856,15 @@ const DJ = {
   },
   prewarm() { if (!Engine.ctx) return; const defs = []; for (let i = 0; i < 20; i++) { const d = this.loopAt(i); if (d) defs.push(d); }
     const bpm = P.bpm, bank = this.bank; (async () => { for (const d of defs) { if (!this.open || P.bpm !== bpm || this.bank !== bank) return; await Engine.renderLoop(d, bpm); } })(); },
-  show() { Engine.init(); this.open = true; $('djView').hidden = false; stopPreview(); this.render(); this.prewarm(); startRaf();
-    const d = document.documentElement; if (coarse.matches && d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); },
-  hide() { if (!this.open) return; this.open = false; $('djView').hidden = true; this.setAssign(false); if (document.fullscreenElement && !document.body.classList.contains('fs')) document.exitFullscreen().catch(() => {}); },
+  show() { if (tab !== 'dj') { switchTab('dj'); return; } Engine.init(); this.open = true; $('djView').hidden = false; stopPreview(); this.render(); this.prewarm(); startRaf(); },
+  hide() { if (!this.open) return; this.open = false; $('djView').hidden = true; this.setAssign(false); },
   setAssign(on) { this.assign = on; this.selPad = null; $('djAssign').classList.toggle('on', on); $('djDrawer').hidden = !on; $('assignTitle').textContent = 'Pick a pad, then a loop'; if (!on) stopPreview(); this.refresh(true); },
 };
 function setupDJ() {
   Object.entries(PRESETS.GENRES).forEach(([k, g]) => $('bankSel').add(new Option(g.name, k)));
-  if (!PRESETS.GENRES[DJ.bank]) DJ.bank = 'house'; $('bankSel').value = DJ.bank;
+  if (!Object.prototype.hasOwnProperty.call(PRESETS.GENRES, DJ.bank)) DJ.bank = 'house'; $('bankSel').value = DJ.bank;
   $('bankSel').onchange = (e) => DJ.setBank(e.target.value);
-  $('djBtn').onclick = () => DJ.show(); $('djClose').onclick = () => DJ.hide();
+  $('djClose').onclick = () => switchTab('produce');
   $('djStopAll').onclick = stopAll; $('djAssign').onclick = () => DJ.setAssign(!DJ.assign);
   holdRepeat($('djBpmDn'), () => setProduceBpm(song.bpm - 1)); holdRepeat($('djBpmUp'), () => setProduceBpm(song.bpm + 1));
   $('djGrid').addEventListener('pointerdown', (e) => { const p = e.target.closest('.djpad'); if (!p || e.button > 0) return; e.preventDefault(); DJ.tap(+p.dataset.i); });
@@ -856,14 +880,18 @@ function setupDJ() {
  * ===================================================================== */
 let tab = 'create';
 function switchTab(t) {
-  if (t === tab) return;
-  // Leaving Create ends its loop (it needs the pads); Produce keeps playing in the background so you can jam over it.
+  if (!['create', 'produce', 'dj'].includes(t) || t === tab) return;
+  // Create recording is deliberately stopped when leaving its instrument surface.
   if (tab === 'create') { const was = C.recording ? 'Recording stopped' : C.playing ? 'Create loop stopped' : ''; cStop(); if (was) toast(was); if (document.body.classList.contains('fs')) setFullscreen(false); }
-  if (tab === 'produce') { stopPreview(); DJ.hide(); }
+  if (tab === 'produce') stopPreview();
+  if (tab === 'dj') DJ.hide();
   tab = t;
   document.querySelectorAll('.tabs button').forEach((b) => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   document.querySelectorAll('.area').forEach((a) => a.classList.toggle('on', a.id === t));
-  if (t === 'produce') { showHint('produce'); renderArranger(); updateProduceUI(); } else { showHint('create'); layoutPads(true); }
+  $('djView').hidden = t !== 'dj';
+  if (t === 'produce') { showHint('produce'); renderArranger(); updateProduceUI(); }
+  else if (t === 'create') { showHint('create'); layoutPads(true); }
+  else DJ.show();
 }
 function showHint(area) { const el = $(area + 'Hint'); if (!store.get('stella4-hint-' + area, false)) el.hidden = false; }
 document.querySelectorAll('.hint-x').forEach((x) => x.onclick = () => { const h = x.closest('.hint'); h.hidden = true; store.set('stella4-hint-' + h.id.replace('Hint', ''), true); });
@@ -884,7 +912,7 @@ window.addEventListener('keydown', (e) => {
   if (typing(e) || e.altKey || ((e.ctrlKey || e.metaKey) && !['z', 'd'].includes(e.key.toLowerCase()))) return;
   const k = e.key.toLowerCase();
   if (DJ.open) {
-    if (e.key === 'Escape') return DJ.hide();
+    if (e.key === 'Escape') return switchTab('produce');
     if (e.key === ' ') { e.preventDefault(); return stopAll(); }
     if (e.repeat) return; for (let r = 0; r < 4; r++) { const c = PADKEYS[r].indexOf(k); if (c >= 0) { e.preventDefault(); return DJ.tap(r * 5 + c); } }
     return;
@@ -927,7 +955,14 @@ async function init() {
   setupCreate();
   new Library($('libList'), $('catSeg'), $('genreSel'), { onTap: preview, onAdd: quickAdd });
   setupArranger(); setupDJ(); renderArranger(); updateProduceUI(); showHint('create');
-  try { (await DB.all('loops')).forEach((l) => userLoops.set(l.id, l)); } catch (_) {}
+  try {
+    for (const raw of await DB.all('loops')) {
+      const clean = sanitizeBackupLoop(raw);
+      if (!clean) { if (raw && raw.id) await DB.del('loops', raw.id).catch(() => {}); continue; }
+      if (raw.id !== clean.id) await DB.del('loops', raw.id).catch(() => {});
+      await DB.put('loops', clean).catch(() => {}); userLoops.set(clean.id, clean);
+    }
+  } catch (_) {}
   Libs.forEach((l) => l.render()); renderArranger();
   v5Setup();
   window.__stella = { Engine, Sched, C, P, DJ, get song() { return song; }, getLoop, userLoops, renderArranger, addClip, songPlay, songStop, stopAll, cStart, cStop, toggleRec, switchTab, layoutPads, Arr, quickAdd, preview, loadSong, undo };
@@ -938,7 +973,7 @@ init();
  * v5 · release polish: updates, audio lifecycle (iOS), wake lock,
  * storage persistence, backups, first-run demo, error safety net.
  * ===================================================================== */
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.2.0';
 
 /* ---- storage: ask the browser to keep our data, explain quota problems ---- */
 let persistAsked = false;
@@ -946,7 +981,9 @@ function askPersist() {
   if (persistAsked || !navigator.storage || !navigator.storage.persist) return; persistAsked = true;
   navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {});
 }
+let lastStorageErrorAt = 0;
 function storageError(e) {
+  const now = Date.now(); if (now - lastStorageErrorAt < 8000) return; lastStorageErrorAt = now;
   const quota = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
   toast(quota ? 'Storage is full – delete some songs or loops, or use Song → Back up' : 'Could not save on this device (private mode?)', 4200);
 }
@@ -955,8 +992,9 @@ function storageError(e) {
 async function exportBackup() {
   try {
     const data = { app: 'stella-sound', version: APP_VERSION, created: new Date().toISOString(),
-      songs: await DB.all('songs').catch(() => []), loops: [...userLoops.values()], current: song,
-      pads: store.get('stella4-pads', {}), create: store.get('stella4-create', null) };
+      songs: await DB.all('songs').catch(() => []), loops: [...userLoops.values()], current: song, bank: DJ.bank,
+      pads: DJ.custom, create: { sel: C.sel, key: C.key, scale: C.scale, oct: C.oct, bpm: C.bpm, bars: C.bars, metro: C.metro,
+        takes: C.takes.filter((x) => x.length).map((tk) => tk.map(({ skip, ...e }) => e)) } };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' }); window.__lastBackup = data;
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `stella-sound-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 15000);
@@ -968,16 +1006,103 @@ function importBackup() {
   inp.onchange = async () => { const f = inp.files && inp.files[0]; if (f) await restoreBackup(await f.text()); };
   inp.click();
 }
+function safeText(value, fallback, max = 40) { return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) || fallback : fallback; }
+function safeNumber(value, fallback, min, max, integer = false) {
+  const n = Number(value); if (!Number.isFinite(n)) return fallback;
+  const v = clamp(n, min, max); return integer ? Math.round(v) : v;
+}
+function safeId(value, prefix) { const pattern = prefix === 'u' ? /^u[A-Za-z0-9_-]{1,79}$/ : /^c[A-Za-z0-9_-]{1,79}$/; return typeof value === 'string' && pattern.test(value) ? value : prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function sanitizeBackupLoop(source) {
+  if (!source || typeof source !== 'object' || !Array.isArray(source.events)) return null;
+  const bars = [1, 2, 4, 8].includes(Number(source.bars)) ? Number(source.bars) : 2;
+  const events = [];
+  for (const e of source.events.slice(0, 3000)) {
+    if (!e || typeof e !== 'object') continue;
+    const b = Number(e.b); if (!Number.isFinite(b) || b < 0 || b >= bars * 4) continue;
+    const v = safeNumber(e.v, 0.8, 0, 1);
+    if (typeof e.k === 'string' && Object.prototype.hasOwnProperty.call(DSP.KITS, e.k) && Object.prototype.hasOwnProperty.call(DSP.KITS[e.k], e.p)) events.push({ b, k: e.k, p: e.p, v });
+    else if (typeof e.i === 'string' && Object.prototype.hasOwnProperty.call(INST_BY_ID, e.i) && Number.isInteger(Number(e.n)) && Number(e.n) >= 0 && Number(e.n) <= 127) {
+      events.push({ b, i: e.i, n: Number(e.n), d: safeNumber(e.d, 0.25, 0.0625, bars * 4), v });
+    }
+  }
+  if (!events.length) return null;
+  return { id: safeId(source.id, 'u'), name: safeText(source.name, 'Imported Loop'), cat: PRESETS.CATS.includes(source.cat) ? source.cat : 'Melody',
+    genre: 'mine', bars, bpm: safeNumber(source.bpm, 100, 50, 200, true), user: true, created: safeNumber(source.created, Date.now(), 0, Date.now() + 86400000), events };
+}
+function sanitizeBackupSong(source, validLoopIds) {
+  if (!source || typeof source !== 'object' || !Array.isArray(source.clips)) return null;
+  const lanes = Array.from({ length: LANES }, (_, i) => {
+    const l = Array.isArray(source.lanes) ? source.lanes[i] : null;
+    return { name: safeText(l && l.name, `Track ${i + 1}`, 20), vol: safeNumber(l && l.vol, 0.8, 0, 1), mute: !!(l && l.mute) };
+  });
+  const used = new Set(), clips = [];
+  for (const c of source.clips.slice(0, 512)) {
+    if (!c || typeof c !== 'object' || typeof c.loop !== 'string' || !validLoopIds.has(c.loop)) continue;
+    const lane = Number(c.lane); if (!Number.isInteger(lane) || lane < 0 || lane >= LANES) continue;
+    const start = Number(c.start); if (!Number.isInteger(start) || start < 0 || start > 127) continue;
+    const len = Number(c.len); if (!Number.isInteger(len) || len < 1 || len > 128 - start) continue;
+    let id = safeId(c.id, 'c'); while (used.has(id)) id = 'c' + Date.now().toString(36) + used.size.toString(36); used.add(id);
+    clips.push({ id, lane, start, len, loop: c.loop });
+  }
+  return { id: typeof source.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(source.id) ? source.id : null,
+    name: safeText(source.name, 'Restored Song'), bpm: safeNumber(source.bpm, 90, 60, 190, true), lanes, clips,
+    updated: safeNumber(source.updated, Date.now(), 0, Date.now() + 86400000) };
+}
+function sanitizeCreateBackup(source) {
+  if (!source || typeof source !== 'object') return null;
+  const sel = source.sel && ((source.sel.type === 'inst' && Object.prototype.hasOwnProperty.call(INST_BY_ID, source.sel.id)) || (source.sel.type === 'kit' && Object.prototype.hasOwnProperty.call(DSP.KITS, source.sel.id))) ? { type: source.sel.type, id: source.sel.id } : { type: 'inst', id: 'piano' };
+  const bars = [1, 2, 4, 8].includes(Number(source.bars)) ? Number(source.bars) : 2;
+  const takes = [];
+  let count = 0;
+  for (const take of (Array.isArray(source.takes) ? source.takes : []).slice(0, 64)) {
+    if (!Array.isArray(take)) continue; const clean = [];
+    for (const e of take) {
+      if (count >= 3000 || !e || typeof e !== 'object') break;
+      const b = Number(e.b); if (!Number.isFinite(b) || b < 0 || b >= bars * 4) continue;
+      const v = safeNumber(e.v, 0.85, 0, 1);
+      if (typeof e.k === 'string' && Object.prototype.hasOwnProperty.call(DSP.KITS, e.k) && Object.prototype.hasOwnProperty.call(DSP.KITS[e.k], e.p)) clean.push({ b, k: e.k, p: e.p, v });
+      else if (typeof e.i === 'string' && Object.prototype.hasOwnProperty.call(INST_BY_ID, e.i) && Number.isInteger(Number(e.n)) && Number(e.n) >= 0 && Number(e.n) <= 127) clean.push({ b, i: e.i, n: Number(e.n), d: safeNumber(e.d, 0.25, 0.25, bars * 4), v });
+      else continue;
+      count++;
+    }
+    if (clean.length) takes.push(clean);
+  }
+  return { sel, key: safeNumber(source.key, 0, 0, 11, true), scale: Object.prototype.hasOwnProperty.call(MUSIC.SCALES, source.scale) ? source.scale : 'Major',
+    oct: safeNumber(source.oct, 4, 0, 7, true), bpm: safeNumber(source.bpm, 100, 50, 200, true), bars,
+    metro: source.metro !== false, takes };
+}
+function sanitizePadBackup(source, validLoopIds) {
+  const out = {}; if (!source || typeof source !== 'object' || Array.isArray(source)) return out;
+  for (const bank of Object.keys(PRESETS.GENRES)) {
+    const row = source[bank]; if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const clean = {};
+    for (const [key, value] of Object.entries(row)) if (/^(?:[0-9]|1[0-9])$/.test(key) && (value === null || (typeof value === 'string' && validLoopIds.has(value)))) clean[key] = value;
+    if (Object.keys(clean).length) out[bank] = clean;
+  }
+  return out;
+}
 async function restoreBackup(text) {
   let d; try { d = JSON.parse(text); } catch (_) { return toast('That file is not a Stella Sound backup'); }
   if (!d || d.app !== 'stella-sound' || !Array.isArray(d.songs) || !Array.isArray(d.loops)) return toast('That file is not a Stella Sound backup');
-  if (!(await confirmBox('Restore backup?', `Adds ${d.songs.length} songs and ${d.loops.length} loops from ${(d.created || '').slice(0, 10)}. Items with the same name/ID are replaced.`, 'Restore'))) return;
+  const loops = d.loops.slice(0, 500).map(sanitizeBackupLoop).filter(Boolean), validLoopIds = new Set([...PRESETS.byId.keys(), ...loops.map((l) => l.id)]);
+  const songs = d.songs.slice(0, 500).map((s) => sanitizeBackupSong(s, validLoopIds)).filter(Boolean);
+  const current = sanitizeBackupSong(d.current, validLoopIds);
+  if (!(await confirmBox('Restore backup?', `Adds ${songs.length} songs and ${loops.length} loops from ${(typeof d.created === 'string' ? d.created : '').slice(0, 10)}. Items with the same name/ID are replaced.`, 'Restore'))) return;
   try {
-    for (const l of d.loops) if (l && l.id && Array.isArray(l.events)) { l.user = true; await DB.put('loops', l); userLoops.set(l.id, l); }
-    for (const s of d.songs) if (s && s.id && Array.isArray(s.clips)) await DB.put('songs', s);
-    if (d.pads && typeof d.pads === 'object') { store.set('stella4-pads', d.pads); DJ.custom = d.pads; }
+    cStop();
+    for (const l of loops) { await DB.put('loops', l); userLoops.set(l.id, l); }
+    for (const s of songs) if (s.id) await DB.put('songs', s);
+    const pads = sanitizePadBackup(d.pads, validLoopIds); store.set('stella4-pads', pads); DJ.custom = pads;
+    if (Object.prototype.hasOwnProperty.call(PRESETS.GENRES, d.bank)) { DJ.bank = d.bank; store.set('stella4-bank', DJ.bank); $('bankSel').value = DJ.bank; }
+    const create = sanitizeCreateBackup(d.create);
+    if (create) {
+      Object.assign(C, create, { playing: false, recording: false, take: null, held: new Map() });
+      $('keySel').value = C.key; $('scaleSel').value = C.scale;
+      selectInstrument(C.sel.type, C.sel.id, false); $('cBpm').textContent = C.bpm; $('cBars').value = C.bars;
+      updateCreateUI(); saveCreate();
+    }
     askPersist(); Libs.forEach((l) => l.render()); DJ.render();
-    if (d.current && Array.isArray(d.current.clips)) loadSong(d.current);
+    if (current) loadSong(current);
     toast('Backup restored');
   } catch (e) { storageError(e); }
 }

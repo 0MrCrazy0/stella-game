@@ -1,6 +1,6 @@
 /* =====================================================================
- * Stella Sound v4 · presets.js
- * Preset loop library: 10 genres × 16 loops (Drums, Bass, Chords, Melody, FX).
+ * Stella Sound v5.1 · presets.js
+ * Preset loop library: 16 genres × 20 loops (Drums, Bass, Chords, Melody, FX).
  * Loops are stored as tiny musical event lists (positions in BEATS), never
  * as audio, so the library costs almost no memory. Audio is rendered on
  * demand at the current song tempo and cached (see engine.js).
@@ -32,7 +32,8 @@ const PRESETS = (() => {
     hiphop: { name: 'Hip-Hop', bpm: 90 }, house: { name: 'House', bpm: 124 }, trap: { name: 'Trap', bpm: 140 },
     lofi: { name: 'Lo-Fi', bpm: 80 }, pop: { name: 'Pop', bpm: 110 }, techno: { name: 'Techno', bpm: 128 },
     dnb: { name: 'Drum & Bass', bpm: 172 }, afro: { name: 'Afrobeats', bpm: 105 }, rock: { name: 'Rock', bpm: 120 },
-    ambient: { name: 'Ambient', bpm: 70 },
+    ambient: { name: 'Ambient', bpm: 70 }, funk: { name: 'Funk', bpm: 112 }, reggaeton: { name: 'Reggaeton', bpm: 96 },
+    disco: { name: 'Disco', bpm: 120 }, cinematic: { name: 'Cinematic', bpm: 90 }, reggae: { name: 'Reggae', bpm: 82 }, synthwave: { name: 'Synthwave', bpm: 100 },
   };
 
   /* ---------- builders ---------- */
@@ -308,6 +309,91 @@ const PRESETS = (() => {
     add('ambient', 'FX', 'Drone', 4, fxEv('drone', 4, 62));
     add('ambient', 'FX', 'Reverse Swell', 2, fxEv('revcym', 2, 62));
     add('ambient', 'FX', 'Air Sweep', 4, fxEv('sweep', 4, 62));
+  }
+
+  // Six new styles. Each has a full 16-loop pack (4 drums, 3 bass, 3 chords, 3 melody, 3 FX).
+  const EXTRA = [
+    { id: 'funk', root: 53, scale: 'Minor', bpm: 112, kit: 'acoustic', bass: 'ebass', chord: 'clav', lead: 'brass', groove: 'funk' },
+    { id: 'reggaeton', root: 57, scale: 'Minor', bpm: 96, kit: 'house', bass: 'synthbass', chord: 'guitar', lead: 'kalimba', groove: 'latin' },
+    { id: 'disco', root: 60, scale: 'Major', bpm: 120, kit: 'acoustic', bass: 'ebass', chord: 'strings', lead: 'organ', groove: 'disco' },
+    { id: 'cinematic', root: 55, scale: 'Minor', bpm: 90, kit: 'world', bass: 'synthbass', chord: 'choir', lead: 'handpan', groove: 'cinema' },
+    { id: 'reggae', root: 55, scale: 'Major', bpm: 82, kit: 'boombap', bass: 'ebass', chord: 'guitar', lead: 'organ', groove: 'reggae' },
+    { id: 'synthwave', root: 57, scale: 'Minor', bpm: 100, kit: 'electronic', bass: 'synthbass', chord: 'pad', lead: 'synthpluck', groove: 'wave' },
+  ];
+  for (const [ix, x] of EXTRA.entries()) {
+    const g = { root: x.root, scale: x.scale, prog: x.groove === 'cinema' ? [0, 5, 3, 4] : x.groove === 'disco' ? [0, 4, 5, 3] : [0, 5, 3, 4] };
+    GENRES[x.id].key = { root: g.root, scale: g.scale };
+    const seed = 201 + ix * 20;
+    const drumMaps = x.groove === 'funk' ? [
+      { kick: 'x..x....x.x.....', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' },
+      { kick: 'x.....x.x.......', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx', rim: '...x.......x....' },
+      { kick: 'x..x..x...x..x..', clap: '....x.......x...', shaker: 'xoxoxoxoxoxoxoxo' },
+      { kick: 'x.......x.......', snare: '....x.......x...', tom1: '...........x....' },
+    ] : x.groove === 'latin' ? [
+      { kick: 'x.....x...x.....', clap: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' },
+      { kick: 'x..x....x..x....', rim: '..x...x...x...x..', shaker: 'xxxxxxxxxxxxxxxx' },
+      { kick: 'x.......x.......', clap: '....x.......x...', hat: 'x.xx.x.xx.x.xx.x.' },
+      { kick: 'x.....x.....x...', tom2: '...x.......x....', shaker: 'oxoxoxoxoxoxoxox' },
+    ] : x.groove === 'disco' ? [
+      { kick: 'x...x...x...x...', clap: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' },
+      { kick: 'x...x...x...x...', clap: '....x.......x...', ohat: '..x...x...x...x.' },
+      { kick: 'x...x...x...x...', snare: '....x.......x...', ride: 'x.x.x.x.x.x.x.x.' },
+      { kick: 'x...x...x...x...', clap: '....x.......x...', shaker: 'xxxxxxxxxxxxxxxx' },
+    ] : x.groove === 'cinema' ? [
+      { kick: 'x...............', crash: 'x...............' },
+      { tom1: 'x.......x.......', tom2: '....x.......x...' },
+      { kick: 'x.......x.......', ride: '........x.......' },
+      { kick: 'x...............', snare: '........x.......', crash: 'x...............' },
+    ] : x.groove === 'reggae' ? [
+      { kick: 'x.......x.......', rim: '....x.......x...', hat: '..x...x...x...x.' },
+      { kick: 'x.......x.......', snare: '........x.......', shaker: 'x.x.x.x.x.x.x.x.' },
+      { kick: 'x.......x.......', rim: '..x...x...x...x..', ohat: '....x.......x...' },
+      { kick: 'x.......x.......', clap: '........x.......', hat: 'x.x.x.x.x.x.x.x.' },
+    ] : [
+      { kick: 'x.......x.......', clap: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' },
+      { kick: 'x...x.......x...', clap: '....x.......x...', ohat: '..x...x...x...x.' },
+      { kick: 'x.......x.......', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx' },
+      { kick: 'x.......x.......', clap: '....x.......x...', tom1: '............x...' },
+    ];
+    drumMaps.forEach((map, j) => add(x.id, 'Drums', [`${GENRES[x.id].name} Groove`, 'Pocket Beat', 'Percussion Ride', 'Break & Fill'][j], 2, drums(x.kit, 16, 2, map, 0.52, seed + j)));
+    add(x.id, 'Bass', 'Foundation Bass', 4, bass(g, x.bass, [[0, 4], [4, 3, 7], [8, 4], [12, 3, 5]], { seed: seed + 5, oct: x.groove === 'cinema' ? -1 : 0 }));
+    add(x.id, 'Bass', 'Moving Bassline', 4, bass(g, x.bass, [[0, 2], [2, 2, 7], [4, 2], [6, 2, 5], [8, 2], [10, 2, 7], [12, 4]], { seed: seed + 6, oct: -1 }));
+    add(x.id, 'Bass', 'Deep Sub Groove', 4, bass(g, 'bass808', [[0, 6], [8, 3], [11, 5]], { seed: seed + 7, oct: -1, vel: 0.68 }));
+    add(x.id, 'Chords', 'Warm Chord Bed', 4, chords(g, x.chord, R.halves, { type: '7th', center: 63, seed: seed + 8, vel: 0.58 }));
+    add(x.id, 'Chords', 'Offbeat Stabs', 4, chords(g, x.chord, R.offbeat, { type: 'triad', center: 64, seed: seed + 9, vel: 0.62, strum: 0.012 }));
+    add(x.id, 'Chords', 'Wide Harmony', 4, chords(g, x.groove === 'cinema' ? 'strings' : x.chord, R.whole, { type: '7th', center: 65, seed: seed + 10, vel: 0.48 }));
+    add(x.id, 'Melody', 'Signature Hook', 4, melody(g, x.lead, [[[0, 2], [3, 2], [6, 4], [10, 2], [12, 4]]], { seed: seed + 11, vel: 0.56, center: 74 }));
+    add(x.id, 'Melody', 'Bright Arpeggio', 4, arp(g, x.lead, [0, 2, 4, 3, 1, 3, 2, 4], 2, { center: 76, vel: 0.46 }));
+    add(x.id, 'Melody', 'Answering Phrase', 4, melody(g, x.groove === 'cinema' ? 'flute' : x.lead, [[[0, 4], [4, 2], [6, 2], [8, 4], [12, 4]]], { seed: seed + 12, vel: 0.5 }));
+    add(x.id, 'FX', 'Atmosphere', 2, fxEv(x.groove === 'cinema' ? 'drone' : 'vinyl', 2, x.root));
+    add(x.id, 'FX', 'Build & Rise', 2, fxEv('riser', 2, x.root));
+    add(x.id, 'FX', 'Transition Impact', 2, fxEv(x.groove === 'wave' ? 'noise' : 'impact', 2, x.root - 12));
+  }
+
+  // DJ banks are 5 categories × 4 rows. Complete every genre to four loops
+  // per category so no default performance pad is empty. The extra variations
+  // are musically related edits of each genre's own motifs, not random audio.
+  for (const [genreId, genre] of Object.entries(GENRES)) {
+    for (const cat of CATS) {
+      const existing = list.filter((l) => l.genre === genreId && l.cat === cat);
+      if (existing.length >= 4) continue;
+      const base = existing[existing.length - 1];
+      if (!base) continue;
+      const bars = base.bars;
+      if (cat === 'FX') {
+        const fxIds = ['sweep', 'noise', 'revcym', 'impact'];
+        add(genreId, cat, `${genre.name} FX Accent`, 2, fxEv(fxIds[Object.keys(GENRES).indexOf(genreId) % fxIds.length], 2, genre.key?.root || 57));
+      } else {
+        const shift = cat === 'Drums' ? 0 : 0.5;
+        const events = base.events.map((e, i) => {
+          const next = { ...e, b: (e.b + shift) % (bars * 4), v: Math.max(0.28, Math.min(0.92, e.v * (i % 2 ? 0.9 : 1.04))) };
+          if (e.n != null && cat === 'Melody') next.n = e.n <= 112 ? e.n + 12 : e.n - 12;
+          if (e.n != null && cat === 'Chords') next.n = e.n <= 112 ? e.n + 12 : e.n - 12;
+          return next;
+        });
+        add(genreId, cat, `${genre.name} ${cat} Variation`, bars, events);
+      }
+    }
   }
 
   const byId = new Map(list.map((l) => [l.id, l]));

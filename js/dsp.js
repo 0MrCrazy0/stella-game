@@ -1,5 +1,5 @@
 /* =====================================================================
- * Stella Sound v4 · dsp.js
+ * Stella Sound v5.1 · dsp.js
  * Pure-JavaScript sample synthesis. Every instrument note, drum hit and
  * FX sound is rendered ONCE into a mono Float32Array, then cached and
  * played back by a single AudioBufferSourceNode. This replaces v3's
@@ -261,6 +261,14 @@ const DSP = (() => {
     return finish(modal(f, sr, { dur: Math.min(2, T * 2.2 + 0.2), ratios: [1, 3.99, 9.9], amps: [1, 0.32, 0.1], decays: [T, T / 4, T / 9], click: 3000 }), sr, 0.65, 0.05, 0.0008); };
   INST.bells = (f, sr) => finish(modal(f, sr, { dur: 3.2, ratios: [1, 2.76, 5.4, 8.93, 13.34], amps: [1, 0.55, 0.3, 0.16, 0.08], decays: [2.2, 1.1, 0.55, 0.3, 0.15], click: 7000 }), sr, 0.55, 0.1, 0.0008);
 
+  /** Additional playable colours: organ, clavinet, choir, kalimba, pluck and handpan. */
+  INST.organ = (f, sr) => { const dur = 3.4, n = Math.floor(dur * sr), out = new Float32Array(n), ratios = [1, 2, 3, 4, 5, 6], amps = [0.72, 0.42, 0.2, 0.12, 0.08, 0.045]; let ph = ratios.map(() => 0); for (let i = 0; i < n; i++) { const t = i / sr; let x = 0; ratios.forEach((r, k) => { ph[k] += f * r / sr; if (ph[k] >= 1) ph[k] -= 1; x += Math.sin(TAU * ph[k]) * amps[k]; }); out[i] = x * sustainEnv(t, dur, 0.018, 0.16); } return finish(out, sr, 0.56, 0.12, 0.004); };
+  INST.clav = (f, sr) => { const a = pluck(f, sr, { dur: 1.5, t60: 0.75, bright: clamp(f * 18, 1800, 8500), pos: 0.23, body: [420, 1500], seed: f * 19 }); const lp = new Biquad('lp', Math.min(9000, f * 15), 0.8, sr); for (let i = 0; i < a.length; i++) a[i] = lp.p(a[i]); return finish(a, sr, 0.55, 0.04, 0.0008); };
+  INST.choir = (f, sr) => { const dur = 4.2, n = Math.floor(dur * sr), out = new Float32Array(n), os = [-8, -3, 0, 3, 8].map(c => new Saw(f * Math.pow(2, c / 1200), sr)), a = new Biquad('bp', Math.min(1100, sr * 0.35), 1.1, sr), b = new Biquad('bp', Math.min(2400, sr * 0.42), 1.2, sr); for (let i = 0; i < n; i++) { const t = i / sr; let x = 0; for (const o of os) x += o.n(1 + 0.002 * Math.sin(TAU * 4.7 * t)); x /= os.length; out[i] = (a.p(x) * 1.2 + b.p(x) * 0.55) * sustainEnv(t, dur, 0.32, 0.65); } return finish(out, sr, 0.48, 0.18, 0.02); };
+  INST.kalimba = (f, sr) => finish(modal(f, sr, { dur: 2.6, ratios: [1, 2.76, 5.4, 8.93, 13.34], amps: [1, 0.62, 0.34, 0.18, 0.1], decays: [1.8, 0.85, 0.4, 0.22, 0.12], click: 4200 }), sr, 0.58, 0.08, 0.0006);
+  INST.synthpluck = (f, sr) => { const dur = 1.8, n = Math.floor(dur * sr), out = new Float32Array(n), a = new Saw(f, sr), b = new Saw(f * 1.006, sr, 0.31), lp = new Biquad('lp', Math.min(10000, f * 12), 2.2, sr); for (let i = 0; i < n; i++) { const t = i / sr; if ((i & 31) === 0) lp.set(Math.min(sr * 0.42, f * (2.2 + 13 * Math.exp(-t / 0.11))), 2.2); out[i] = lp.p((a.n() + b.n()) * 0.5) * Math.exp(-t / 0.72) * Math.min(1, t / 0.002); } return finish(out, sr, 0.56, 0.08, 0.001); };
+  INST.handpan = (f, sr) => finish(modal(f, sr, { dur: 3.8, ratios: [1, 2.01, 2.98, 4.16, 5.42, 6.8], amps: [1, 0.56, 0.28, 0.18, 0.1, 0.055], decays: [2.8, 1.9, 1.2, 0.8, 0.5, 0.3], click: 1800 }), sr, 0.58, 0.12, 0.001);
+
   /* ----------------------------- Drums ----------------------------- */
   function kick(sr, { f0 = 150, f1 = 50, sweep = 0.05, decay = 0.35, click = 0.25, drive = 1.5, len = 0.7, seed = 1 }) {
     const n = Math.floor(len * sr), out = new Float32Array(n), r = rng(seed), lp = new Biquad('lp', 5000, 0.7, sr); let ph = 0;
@@ -322,6 +330,26 @@ const DSP = (() => {
   }
   function rim(sr) { const o = tonal(sr, { freqs: [1700, 2400], decay: 0.012, type: 'square', len: 0.08, bpF: 2200, noise: 0.3 }); return finish(o, sr, 0.6, 0.005); }
 
+  /** Distinct console/room voicing per kit. The source synthesis is shared, but
+   * each kit receives its own spectral curve, transient character and saturation.
+   * This keeps kits recognisably different even when the same pad is compared. */
+  function kitColour(data, sr, profile) {
+    const out = new Float32Array(data.length);
+    const hp = new Biquad('hp', profile.hp, 0.72, sr);
+    const lp = new Biquad('lp', profile.lp, 0.72, sr);
+    const body = new Biquad('lp', profile.body, 0.8, sr);
+    const crush = Math.max(1, profile.crush || 1);
+    let held = 0;
+    for (let i = 0; i < data.length; i++) {
+      if (i % crush === 0) held = data[i];
+      const dry = hp.p(lp.p(held));
+      const low = body.p(held);
+      const x = dry * profile.detail + low * profile.low + dry * profile.drive;
+      out[i] = profile.drive > 1 ? Math.tanh(x) / Math.tanh(profile.drive) : x;
+    }
+    return finish(out, sr, profile.peak || 0.62, 0.025, 0.0005);
+  }
+
   /** Kit definitions: piece id → generator. Each kit = 12 pads. */
   const KITS = {
     acoustic: { kick: (s) => kick(s, { f0: 120, f1: 55, sweep: 0.03, decay: 0.28, click: 0.35, drive: 1.2, len: 0.6 }),
@@ -348,7 +376,32 @@ const DSP = (() => {
       tom1: (s) => tom(s, { f0: 280, f1: 190, decay: 0.2 }), tom2: (s) => tom(s, { f0: 200, f1: 140, decay: 0.24 }), tom3: (s) => tom(s, { f0: 140, f1: 95, decay: 0.3 }),
       crash: (s) => metal(s, { decay: 0.9, hp: 5000, len: 2.2, noise: 0.6, base: 0.9, attack: 0.002 }), ride: (s) => metal(s, { decay: 0.5, hp: 7000, len: 1.2, noise: 0.25, base: 1.4 }),
       shaker: (s) => shaker(s, { decay: 0.07 }) },
+    electronic: { kick: (s) => kick(s, { f0: 190, f1: 42, sweep: 0.026, decay: 0.48, click: 0.42, drive: 2.5, len: 0.8, seed: 61 }),
+      snare: (s) => snare(s, { tone: 225, decayN: 0.11, hp: 2400, lpF: 10000, mix: 0.78, seed: 62, snap: 0.72 }), rim: (s) => rim(s), clap: (s) => clap(s, { decay: 0.16, freq: 1550, seed: 63 }),
+      hat: (s) => metal(s, { decay: 0.025, hp: 9000, len: 0.1, noise: 0.72, seed: 64 }), ohat: (s) => metal(s, { decay: 0.16, hp: 8500, len: 0.42, noise: 0.7, seed: 65 }),
+      tom1: (s) => tom(s, { f0: 320, f1: 180, decay: 0.18 }), tom2: (s) => tom(s, { f0: 210, f1: 115, decay: 0.24 }), tom3: (s) => tom(s, { f0: 130, f1: 65, decay: 0.32 }),
+      crash: (s) => metal(s, { decay: 0.75, hp: 6200, len: 2, noise: 0.82, base: 0.75 }), ride: (s) => metal(s, { decay: 0.48, hp: 8200, len: 1.1, noise: 0.45, base: 1.5 }), shaker: (s) => shaker(s, { decay: 0.035 }) },
+    world: { kick: (s) => kick(s, { f0: 105, f1: 48, sweep: 0.055, decay: 0.42, click: 0.16, drive: 1.35, len: 0.72, seed: 71 }),
+      snare: (s) => snare(s, { tone: 155, decayN: 0.24, hp: 900, lpF: 5200, mix: 0.58, seed: 72, snap: 0.28 }), rim: (s) => tonal(s, { freqs: [900, 1380], decay: 0.025, type: 'square', len: 0.1, bpF: 1500 }), clap: (s) => clap(s, { decay: 0.24, freq: 780, seed: 73 }),
+      hat: (s) => shaker(s, { decay: 0.025, len: 0.13 }), ohat: (s) => metal(s, { decay: 0.42, hp: 5200, len: 0.9, noise: 0.48, seed: 75 }),
+      tom1: (s) => tom(s, { f0: 310, f1: 145, decay: 0.35, seed: 76 }), tom2: (s) => tom(s, { f0: 205, f1: 92, decay: 0.42, seed: 77 }), tom3: (s) => tom(s, { f0: 135, f1: 58, decay: 0.5, seed: 78 }),
+      crash: (s) => metal(s, { decay: 1.15, hp: 4200, len: 2.8, noise: 0.64, base: 0.68 }), ride: (s) => tonal(s, { freqs: [460, 710, 1030], decay: 0.34, len: 0.75, bpF: 1200, noise: 0.12 }), shaker: (s) => shaker(s, { decay: 0.09, len: 0.3 }) },
   };
+  const KIT_VOICING = {
+    acoustic:   { hp: 32, lp: 14500, body: 260, detail: 0.78, low: 0.18, drive: 0.82, peak: 0.58 },
+    boombap:    { hp: 38, lp: 9200,  body: 420, detail: 0.66, low: 0.25, drive: 1.65, peak: 0.62 },
+    trap:       { hp: 27, lp: 12500, body: 145, detail: 0.58, low: 0.48, drive: 1.18, peak: 0.66 },
+    house:      { hp: 42, lp: 16800, body: 310, detail: 0.9,  low: 0.12, drive: 1.35, peak: 0.62 },
+    electronic: { hp: 75, lp: 17800, body: 760, detail: 0.92, low: 0.08, drive: 1.9, crush: 2, peak: 0.64 },
+    world:      { hp: 48, lp: 10800, body: 980, detail: 0.52, low: 0.2, drive: 1.05, peak: 0.62 },
+  };
+  for (const [kitId, pieces] of Object.entries(KITS)) {
+    const profile = KIT_VOICING[kitId];
+    for (const [pieceId, generate] of Object.entries(pieces)) {
+      pieces[pieceId] = (sampleRate) => kitColour(generate(sampleRate), sampleRate, profile);
+    }
+  }
+
   const PIECES = [
     { id: 'kick', name: 'Kick' }, { id: 'snare', name: 'Snare' }, { id: 'clap', name: 'Clap' }, { id: 'rim', name: 'Rimshot' },
     { id: 'hat', name: 'Closed Hat' }, { id: 'ohat', name: 'Open Hat' }, { id: 'shaker', name: 'Shaker' }, { id: 'ride', name: 'Ride' },
